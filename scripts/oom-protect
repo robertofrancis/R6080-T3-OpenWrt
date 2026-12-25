@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# OOM protection: dnsmasq/hostapd must never be the kernel's chosen victim
+# Negative oom_score_adj = protect.
+# Boot-only application silently lost protection on
+# any dnsmasq/hostapd restart (new PID, adj=0). Now a procd respawn loop
+# re-applies every 60 s — smallest reliable mechanism (no hotplug event
+# covers dnsmasq respawn; loop cost is one pidof/min).
+USE_PROCD=1
+START=99
+
+oom_apply() {
+    for p in $(pidof dnsmasq hostapd wpa_supplicant 2>/dev/null); do
+        read adj < /proc/$p/oom_score_adj 2>/dev/null
+        [ "$adj" = "-800" ] || echo -800 > /proc/$p/oom_score_adj 2>/dev/null
+    done
+}
+
+start_service() {
+    oom_apply
+    procd_open_instance
+    procd_set_param command /bin/sh -c '
+        while :; do
+            for p in $(pidof dnsmasq hostapd wpa_supplicant 2>/dev/null); do
+                read adj < /proc/$p/oom_score_adj 2>/dev/null
+                [ "$adj" = "-800" ] || echo -800 > /proc/$p/oom_score_adj 2>/dev/null
+            done
+            sleep 60
+        done'
+    procd_set_param respawn 3600 10 100
+    procd_close_instance
+}
