@@ -1,0 +1,84 @@
+#!/bin/sh
+# T3 generic defaults. No credentials, keys, or site data in this image:
+# root password and Wi-Fi PSK are set by the owner on first boot.
+# WireGuard packages are included; create your own interface and keys
+# (LuCI: Network > Interfaces > Add > WireGuard) - none ship preconfigured.
+
+# DNS: dual-provider race. Quad9 secondary and Cloudflare are asked
+# together (all-servers); first answer wins. Both providers see the
+# lookups. Local blocklist in /etc/dnsmasq.d applies before upstream.
+uci set dhcp.@dnsmasq[0].noresolv='1'
+uci set dhcp.@dnsmasq[0].allservers='1'
+uci set dhcp.@dnsmasq[0].confdir='/etc/dnsmasq.d'
+uci -q delete dhcp.@dnsmasq[0].server
+uci add_list dhcp.@dnsmasq[0].server='149.112.112.112'
+uci add_list dhcp.@dnsmasq[0].server='2620:fe::9'
+uci add_list dhcp.@dnsmasq[0].server='1.1.1.1'
+uci add_list dhcp.@dnsmasq[0].server='2606:4700:4700::1111'
+
+# Log ring 256 KB so history survives longer between reboots.
+uci set system.@system[0].log_size='256'
+
+# zram: 28 MB compressed swap, lz4.
+uci set system.@system[0].zram_size_mb='28'
+uci set system.@system[0].zram_comp_algo='lz4'
+
+# SQM cake on WAN (eth0.2), installed but DISABLED. Wrong rates are
+# worse than no SQM: speed-test your line, set download/upload to
+# ~90-95% of measured rates, then enable (LuCI: Network > SQM QoS).
+uci set sqm.eth1=queue
+uci set sqm.eth1.enabled='0'
+uci set sqm.eth1.interface='eth0.2'
+uci set sqm.eth1.download='0'
+uci set sqm.eth1.upload='0'
+uci set sqm.eth1.qdisc='cake'
+uci set sqm.eth1.script='piece_of_cake.qos'
+uci set sqm.eth1.qdisc_advanced='1'
+uci set sqm.eth1.ingress_ecn='ECN'
+uci set sqm.eth1.egress_ecn='ECN'
+uci set sqm.eth1.qdisc_really_really_advanced='0'
+uci set sqm.eth1.itarget='auto'
+uci set sqm.eth1.etarget='auto'
+uci set sqm.eth1.linklayer='ethernet'
+uci set sqm.eth1.use_mq='0'
+uci set sqm.eth1.iqdisc_opts='nat dual-dsthost'
+uci set sqm.eth1.eqdisc_opts='nat dual-srchost ack-filter'
+uci set sqm.eth1.overhead='25'
+
+uci commit dhcp
+uci commit system
+uci commit sqm
+
+
+# Forced DNS: LAN port-53 (IPv4+IPv6, TCP+UDP) redirected to this
+# router so hardcoded resolvers still pass through the blocklist and
+# racing providers. Outbound DNS-over-TLS (853) rejected.
+# DNS-over-HTTPS on 443 to hardcoded IPs remains possible.
+uci set firewall.dnsforce_lan4=redirect
+uci set firewall.dnsforce_lan4.name='Force-DNS-LAN-IPv4'
+uci set firewall.dnsforce_lan4.src='lan'
+uci set firewall.dnsforce_lan4.proto='tcp udp'
+uci set firewall.dnsforce_lan4.src_dport='53'
+uci set firewall.dnsforce_lan4.dest_ip='192.168.1.1'
+uci set firewall.dnsforce_lan4.dest_port='53'
+uci set firewall.dnsforce_lan4.target='DNAT'
+uci set firewall.dnsforce_lan4.family='ipv4'
+uci set firewall.dnsforce_lan6=redirect
+uci set firewall.dnsforce_lan6.name='Force-DNS-LAN-IPv6'
+uci set firewall.dnsforce_lan6.src='lan'
+uci set firewall.dnsforce_lan6.proto='tcp udp'
+uci set firewall.dnsforce_lan6.src_dport='53'
+uci set firewall.dnsforce_lan6.dest_port='53'
+uci set firewall.dnsforce_lan6.target='DNAT'
+uci set firewall.dnsforce_lan6.family='ipv6'
+uci set firewall.block853_lan=rule
+uci set firewall.block853_lan.name='Block-DoT-LAN'
+uci set firewall.block853_lan.src='lan'
+uci set firewall.block853_lan.dest='wan'
+uci set firewall.block853_lan.proto='tcp udp'
+uci set firewall.block853_lan.dest_port='853'
+uci set firewall.block853_lan.target='REJECT'
+uci commit firewall
+
+/etc/init.d/oom-protect enable
+exit 0
