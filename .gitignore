@@ -1,0 +1,7 @@
+*.img
+*.tar.gz
+*.tgz
+.env
+*.key
+*.pem
+*.bak*
